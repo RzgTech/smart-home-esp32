@@ -58,55 +58,61 @@ void uart_rx_task(void *arg)
         if (xQueueReceive(uart_queue, (void *)&event, portMAX_DELAY)) {
             switch (event.type) {
                 case UART_DATA:
-                    int len = uart_read_bytes(
-                    uart_num,
-                    recv_data,
-                    sizeof(recv_data),
-                    portMAX_DELAY
-                );
+                    int bytes_to_read = event.size;
 
-                if (len <= 0)
-                    break;
-
-                for (int i = 0; i < len; i++)
-                {
-                    uint8_t received_byte = recv_data[i];
-
-                    if (stm_esp_uart.overflow)
+                    if (bytes_to_read > sizeof(recv_data))
                     {
+                        bytes_to_read = sizeof(recv_data);
+                    }
+
+                    int len = uart_read_bytes(
+                        uart_num,
+                        recv_data,
+                        bytes_to_read, //number of bytes to read
+                        0 // No wait, if the requested number of bytes is not available, return immediately
+                    );
+                    if (len <= 0)
+                        break;
+
+                    for (int i = 0; i < len; i++)
+                    {
+                        uint8_t received_byte = recv_data[i];
+
+                        if (stm_esp_uart.overflow)
+                        {
+                            if (received_byte == '\n') // End of message
+                            {
+                                stm_esp_uart.overflow = FALSE; // Reset overflow flag
+                                stm_esp_uart.count = 0; // Reset count for next message
+                                ESP_LOGW("UART", "Previous message overflowed, discarding byte: %c", received_byte);
+                            }
+                            continue; // Skip processing this byte
+                        }
+
                         if (received_byte == '\n') // End of message
                         {
-                            stm_esp_uart.overflow = FALSE; // Reset overflow flag
+                            // Process the complete message
+                            stm_esp_uart.data_buffer[stm_esp_uart.count] = '\0'; // Null-terminate the string
+                            ESP_LOGI("UART", "Received message: %s",(char *)stm_esp_uart.data_buffer);
                             stm_esp_uart.count = 0; // Reset count for next message
-                            ESP_LOGW("UART", "Previous message overflowed, discarding byte: %c", received_byte);
-                        }
-                        continue; // Skip processing this byte
-                    }
-
-                    if (received_byte == '\n') // End of message
-                    {
-                        // Process the complete message
-                        stm_esp_uart.data_buffer[stm_esp_uart.count] = '\0'; // Null-terminate the string
-                        ESP_LOGI("UART", "Received message: %s",(char *)stm_esp_uart.data_buffer);
-                        stm_esp_uart.count = 0; // Reset count for next message
-                        memset(stm_esp_uart.data_buffer, 0, STM_ESP_MESSAGE_MAX_LEN);
-                    }
-                    else
-                    {
-                        if (stm_esp_uart.count < STM_ESP_MESSAGE_MAX_LEN - 1)
-                        {
-                            stm_esp_uart.data_buffer[stm_esp_uart.count++] = received_byte;
+                            memset(stm_esp_uart.data_buffer, 0, STM_ESP_MESSAGE_MAX_LEN);
                         }
                         else
                         {
-                            stm_esp_uart.overflow = TRUE;
-                            ESP_LOGW("UART", "Buffer overflow, message too long");
-                            stm_esp_uart.count = 0; // Reset count to avoid further overflow
+                            if (stm_esp_uart.count < STM_ESP_MESSAGE_MAX_LEN - 1)
+                            {
+                                stm_esp_uart.data_buffer[stm_esp_uart.count++] = received_byte;
+                            }
+                            else
+                            {
+                                stm_esp_uart.overflow = TRUE;
+                                ESP_LOGW("UART", "Buffer overflow, message too long");
+                                stm_esp_uart.count = 0; // Reset count to avoid further overflow
+                            }
                         }
                     }
-                }
 
-                break;
+                    break;
                 case UART_FIFO_OVF:
                     ESP_LOGW("UART", "UART FIFO Overflow\n");
                     uart_flush_input(uart_num);
