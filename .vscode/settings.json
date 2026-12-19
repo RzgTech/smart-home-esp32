@@ -28,5 +28,6 @@
     "--background-index",
     "--query-driver=**",
     "--compile-commands-dir=c:\\Users\\Vahid\\Documents\\Embedded_Projects\\smart_home_esp32\\build"
-  ]
+  ],
+  "idf.port": "COM11"
 }
